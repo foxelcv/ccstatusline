@@ -106,7 +106,8 @@ export const WIDGET_MANIFEST: WidgetManifestEntry[] = [
     { type: 'compaction-counter', create: () => new widgets.CompactionCounterWidget() },
     { type: 'cache-timer', create: () => new widgets.CacheTimerWidget() },
     { type: 'cache-misses', create: () => new widgets.CacheMissesWidget() },
-    { type: 'cache-recache', create: () => new widgets.CacheRecacheWidget() }
+    { type: 'cache-recache', create: () => new widgets.CacheRecacheWidget() },
+    { type: 'compact-cost', create: () => new widgets.CompactCostWidget() }
 ];
 
 export const LAYOUT_WIDGET_MANIFEST: LayoutWidgetManifestEntry[] = [

@@ -88,3 +88,4 @@ export { RemoteControlStatusWidget } from './RemoteControlStatus';
 export { CacheTimerWidget } from './CacheTimer';
 export { CacheMissesWidget } from './CacheMisses';
 export { CacheRecacheWidget } from './CacheRecache';
+export { CompactCostWidget } from './CompactCost';
