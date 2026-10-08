@@ -89,3 +89,4 @@ export { CacheTimerWidget } from './CacheTimer';
 export { CacheMissesWidget } from './CacheMisses';
 export { CacheRecacheWidget } from './CacheRecache';
 export { CompactCostWidget } from './CompactCost';
+export { CompactEstimateWidget } from './CompactEstimate';

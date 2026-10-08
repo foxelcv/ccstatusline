@@ -107,7 +107,8 @@ export const WIDGET_MANIFEST: WidgetManifestEntry[] = [
     { type: 'cache-timer', create: () => new widgets.CacheTimerWidget() },
     { type: 'cache-misses', create: () => new widgets.CacheMissesWidget() },
     { type: 'cache-recache', create: () => new widgets.CacheRecacheWidget() },
-    { type: 'compact-cost', create: () => new widgets.CompactCostWidget() }
+    { type: 'compact-cost', create: () => new widgets.CompactCostWidget() },
+    { type: 'compact-estimate', create: () => new widgets.CompactEstimateWidget() }
 ];
 
 export const LAYOUT_WIDGET_MANIFEST: LayoutWidgetManifestEntry[] = [

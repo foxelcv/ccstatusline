@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { ColorLevelSchema } from './ColorLevel';
 import { FlexModeSchema } from './FlexMode';
+import { ModelPricingSchema } from './ModelPricing';
 import { GlobalNumberFormatSchema } from './NumberFormat';
 import { PowerlineConfigSchema } from './PowerlineConfig';
 import { WidgetItemSchema } from './Widget';
@@ -87,6 +88,9 @@ export const SettingsSchema = z.object({
     // of labels over a row of raw values, column-aligned.
     stackedLabels: z.boolean().default(false),
     stackedLabelColor: z.string().optional(),
+    // Per-model prices (USD per million tokens) replacing or extending the
+    // built-in table in utils/model-pricing.ts; keys match model ids by prefix.
+    modelPricing: ModelPricingSchema.optional(),
     powerline: PowerlineConfigSchema.default({
         enabled: false,
         separators: ['\uE0B0'],
