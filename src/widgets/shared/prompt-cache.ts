@@ -41,12 +41,15 @@ interface AssistantRow {
     timestamp?: string;
     isSidechain?: boolean;
     isApiErrorMessage?: boolean;
-    message?: { model?: string };
+    message?: {
+        model?: string;
+        usage?: { cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+    };
 }
 
 // Main-conversation rows from a real model; subagents run on their own cache
 // and synthetic/error rows never reached a model.
-function getMainChainModelRow(line: string): { model: string; at: number } | null {
+function getMainChainModelRow(line: string): { model: string; at: number; rewrote: boolean } | null {
     if (!line.includes('"assistant"')) {
         return null;
     }
@@ -62,7 +65,10 @@ function getMainChainModelRow(line: string): { model: string; at: number } | nul
         return null;
     }
     const at = Date.parse(entry.timestamp) / 1000;
-    return Number.isFinite(at) ? { model, at } : null;
+    const usage = entry.message?.usage;
+    // A miss re-processes the prefix, so its request writes more than it reads.
+    const rewrote = (usage?.cache_creation_input_tokens ?? 0) > (usage?.cache_read_input_tokens ?? 0);
+    return Number.isFinite(at) ? { model, at, rewrote } : null;
 }
 
 /**
@@ -73,9 +79,13 @@ function getMainChainModelRow(line: string): { model: string; at: number } | nul
  * row recorded at or after `missAt` (rows are stamped when the response
  * lands); the row before it is its predecessor. Reads newest-first and stops
  * at the predecessor.
+ * Timing alone cannot prove that row belongs to the missed request: when that
+ * request left no row (an error, an interrupt), the candidate is a later
+ * ordinary turn. So the candidate must also be rewrite-shaped; otherwise the
+ * cause stays unknown rather than misattributed.
  */
 export function isModelSwitchMiss(transcriptPath: string, missAt: number): boolean {
-    let missModel: string | null = null;
+    let missRow: { model: string; rewrote: boolean } | null = null;
     try {
         for (const line of iterateJsonlLinesReverseSync(transcriptPath)) {
             const row = getMainChainModelRow(line);
@@ -83,10 +93,10 @@ export function isModelSwitchMiss(transcriptPath: string, missAt: number): boole
                 continue;
             }
             if (row.at >= missAt) {
-                missModel = row.model;
+                missRow = row;
                 continue;
             }
-            return missModel !== null && row.model !== missModel;
+            return missRow !== null && missRow.rewrote && row.model !== missRow.model;
         }
     } catch {
         return false;

@@ -20,12 +20,14 @@ const item = (extra: Partial<WidgetItem> = {}): WidgetItem => ({ id: 'cache-miss
 // reported the miss at the request start, the transcript row lands ~10s later.
 const MISS_AT = 1791470126;
 const iso = (offsetSeconds: number): string => new Date((MISS_AT + offsetSeconds) * 1000).toISOString();
-const row = (offsetSeconds: number, model: string, extra: Record<string, unknown> = {}): string => JSON.stringify({
+// Rows default to a rewrite-shaped request (what a real miss looks like).
+const row = (offsetSeconds: number, model: string, extra: Record<string, unknown> = {}, usage = { cache_read_input_tokens: 0, cache_creation_input_tokens: 201983 }): string => JSON.stringify({
     type: 'assistant',
     timestamp: iso(offsetSeconds),
-    message: { id: `msg-${model}-${offsetSeconds}`, model, usage: { cache_read_input_tokens: 1, cache_creation_input_tokens: 1 } },
+    message: { id: `msg-${model}-${offsetSeconds}`, model, usage },
     ...extra
 });
+const readHeavy = { cache_read_input_tokens: 201983, cache_creation_input_tokens: 7698 };
 
 describe('CacheMisses widget', () => {
     let tmpDir: string;
@@ -99,6 +101,17 @@ describe('CacheMisses widget', () => {
             row(-60, 'claude-opus-5-5', { isSidechain: true }),
             row(-30, 'claude-sonnet-5-5', { isApiErrorMessage: true }),
             row(10, 'claude-haiku-5-5')
+        ];
+        expect(widget.render(item(), context(missed(null), lines), DEFAULT_SETTINGS)).toBe('Miss: 1');
+    });
+
+    it('does not blame a model switch on a later, cache-reading turn when the missed request left no row', () => {
+        const widget = new CacheMissesWidget();
+        // The request that missed produced no assistant row (e.g. it errored);
+        // the next row is an ordinary read-heavy turn and must not be taken as the miss.
+        const lines = [
+            row(-60, 'claude-haiku-5-5', {}, readHeavy),
+            row(40, 'claude-sonnet-5-5', {}, readHeavy)
         ];
         expect(widget.render(item(), context(missed(null), lines), DEFAULT_SETTINGS)).toBe('Miss: 1');
     });
