@@ -1,5 +1,6 @@
 import type { RenderContext } from '../../types/RenderContext';
 import type { StatusJSON } from '../../types/StatusJSON';
+import { iterateJsonlLinesReverseSync } from '../../utils/jsonl-lines';
 
 export type PromptCache = NonNullable<StatusJSON['prompt_cache']>;
 
@@ -33,4 +34,62 @@ export function parseTtlSeconds(ttl: string | null | undefined): number | null {
     }
     const seconds = Number(match[1]) * (TTL_UNIT_SECONDS[(match[2] ?? '').toLowerCase()] ?? 1);
     return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+interface AssistantRow {
+    type?: string;
+    timestamp?: string;
+    isSidechain?: boolean;
+    isApiErrorMessage?: boolean;
+    message?: { model?: string };
+}
+
+// Main-conversation rows from a real model; subagents run on their own cache
+// and synthetic/error rows never reached a model.
+function getMainChainModelRow(line: string): { model: string; at: number } | null {
+    if (!line.includes('"assistant"')) {
+        return null;
+    }
+    let entry: AssistantRow;
+    try {
+        entry = JSON.parse(line) as AssistantRow;
+    } catch {
+        return null;
+    }
+    const model = entry.message?.model;
+    if (entry.type !== 'assistant' || entry.isSidechain === true || entry.isApiErrorMessage === true
+        || !model || model.startsWith('<') || !entry.timestamp) {
+        return null;
+    }
+    const at = Date.parse(entry.timestamp) / 1000;
+    return Number.isFinite(at) ? { model, at } : null;
+}
+
+/**
+ * Whether the request that missed at `missAt` (prompt_cache.last_miss_at, the
+ * request start) ran on a different model than the request before it. Each
+ * model has its own cache, so a switch rewrites the whole prefix, but Claude
+ * Code reports no cause for it. The miss's own row is the oldest main-chain
+ * row recorded at or after `missAt` (rows are stamped when the response
+ * lands); the row before it is its predecessor. Reads newest-first and stops
+ * at the predecessor.
+ */
+export function isModelSwitchMiss(transcriptPath: string, missAt: number): boolean {
+    let missModel: string | null = null;
+    try {
+        for (const line of iterateJsonlLinesReverseSync(transcriptPath)) {
+            const row = getMainChainModelRow(line);
+            if (!row) {
+                continue;
+            }
+            if (row.at >= missAt) {
+                missModel = row.model;
+                continue;
+            }
+            return missModel !== null && row.model !== missModel;
+        }
+    } catch {
+        return false;
+    }
+    return false;
 }
