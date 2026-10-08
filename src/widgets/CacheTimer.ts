@@ -20,6 +20,7 @@ import { CACHE_EMPTY_HIDEABLE_STATE } from './shared/cache-scope';
 import { makeModifierText } from './shared/editor-display';
 import { isHidden } from './shared/hideable';
 import { removeMetadataKeys } from './shared/metadata';
+import { makeSegmentBar } from './shared/progress-bar';
 import {
     getObservedPromptCache,
     parseTtlSeconds
@@ -51,6 +52,7 @@ const TOGGLE_TTL_ACTION = 'toggle-ttl';
 const SAFETY_MARGIN_METADATA_KEY = 'safetyMarginSeconds'; // show COLD this many seconds early
 const FRESH_PERCENT_METADATA_KEY = 'freshPercent'; // more than this % of the window left: fresh
 const URGENT_PERCENT_METADATA_KEY = 'urgentPercent'; // this % or less left: urgent
+const BAR_METADATA_KEY = 'bar'; // segment count of an optional gauge before the countdown
 const DEFAULT_SAFETY_MARGIN = 5;
 const DEFAULT_FRESH_PERCENT = 50;
 const DEFAULT_URGENT_PERCENT = 20;
@@ -278,6 +280,16 @@ function formatCountdown(remaining: number): string {
     return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+function getPercentLeft(remaining: number, window: CacheWindow): number {
+    return (remaining / (window.ttlSeconds - window.marginSeconds)) * 100;
+}
+
+// Prefixes the optional segment gauge (metadata bar: segment count).
+function withBar(item: WidgetItem, percent: number, text: string): string {
+    const segments = getNumericMetadata(item, BAR_METADATA_KEY, 0, value => Number.isInteger(value) && value > 0);
+    return segments > 0 ? `${makeSegmentBar(percent, segments)} ${text}` : text;
+}
+
 interface DrainState {
     slot: SymbolSlot;
     alert: CacheAlertLevel;
@@ -289,7 +301,7 @@ function getDrainState(item: WidgetItem, remaining: number, window: CacheWindow)
     if (remaining <= 0) {
         return { slot: COLD_SLOT, alert: 'cold' };
     }
-    const percentLeft = (remaining / (window.ttlSeconds - window.marginSeconds)) * 100;
+    const percentLeft = getPercentLeft(remaining, window);
     if (percentLeft > getNumericMetadata(item, FRESH_PERCENT_METADATA_KEY, DEFAULT_FRESH_PERCENT, isPercent)) {
         return { slot: FRESH_SLOT, alert: 'normal' };
     }
@@ -344,11 +356,12 @@ export class CacheTimerWidget implements Widget {
         };
         const countdown = (remaining: number, window: CacheWindow): string => {
             const state = getDrainState(item, remaining, window);
-            return output(withGlyph(getSlotSymbol(item, state.slot), formatCountdown(remaining)), state.alert);
+            const text = withGlyph(getSlotSymbol(item, state.slot), formatCountdown(remaining));
+            return output(withBar(item, getPercentLeft(remaining, window), text), state.alert);
         };
 
         if (context.isPreview) {
-            return output(withGlyph(getSlotSymbol(item, FRESH_SLOT), '4:52'));
+            return output(withBar(item, 97, withGlyph(getSlotSymbol(item, FRESH_SLOT), '4:52')));
         }
 
         const window = resolveCacheWindow(item, context);
@@ -365,7 +378,7 @@ export class CacheTimerWidget implements Widget {
         const state = getTranscriptState(transcriptPath);
 
         if (state.isWorking) {
-            return output(withGlyph(getSlotSymbol(item, HOT_SLOT), 'HOT'));
+            return output(withBar(item, 100, withGlyph(getSlotSymbol(item, HOT_SLOT), 'HOT')));
         }
 
         const { lastAssistant } = state;

@@ -297,6 +297,31 @@ describe('CacheTimer widget', () => {
             expect(widget.render(item({ metadata: { safetyMarginSeconds: '0' } }), transcriptContext([assistant(298)]), DEFAULT_SETTINGS)).toMatch(/^Cache: 🔴 0:0\d$/);
         });
 
+        describe('with a segment bar', () => {
+            const barred = item({ rawValue: true, metadata: { bar: '10' } });
+            const at = (expiresIn: number) => reported({ warm: true, caching_observed: true, ttl: '1h', expires_at: inSeconds(expiresIn) });
+
+            it('fills the bar with the share of the window still left', () => {
+                const widget = new CacheTimerWidget();
+                expect(widget.render(barred, at(2400), DEFAULT_SETTINGS)).toMatch(/^▰{7}▱{3} 🟢 (39|40):\d{2}$/);
+                // A sliver left still shows one segment, so the bar empties only at COLD.
+                expect(widget.render(barred, at(60), DEFAULT_SETTINGS)).toMatch(/^▰▱{9} 🔴 0:5\d$/);
+            });
+
+            it('shows an empty bar when cold and a full one while a turn is in flight', () => {
+                const widget = new CacheTimerWidget();
+                const cold = reported({ warm: false, caching_observed: true, ttl: '1h', expires_at: null });
+                expect(widget.render(barred, cold, DEFAULT_SETTINGS)).toBe('▱▱▱▱▱▱▱▱▱▱ ❄️ COLD');
+                expect(widget.render(barred, transcriptContext([assistant(30), pendingUser]), DEFAULT_SETTINGS)).toBe('▰▰▰▰▰▰▰▰▰▰ 🔥 HOT');
+            });
+
+            it('draws no bar without the setting or when there is no data', () => {
+                const widget = new CacheTimerWidget();
+                expect(widget.render(item({ rawValue: true }), at(2400), DEFAULT_SETTINGS)).toMatch(/^🟢 \d+:\d{2}$/);
+                expect(widget.render(barred, {}, DEFAULT_SETTINGS)).toBe('n/a');
+            });
+        });
+
         describe('with the cold alert enabled', () => {
             const ansi16 = { ...DEFAULT_SETTINGS, colorLevel: 1 as const };
             const alerting = item({ metadata: { coldAlert: 'true' } });

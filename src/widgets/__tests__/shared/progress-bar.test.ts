@@ -4,7 +4,27 @@ import {
     it
 } from 'vitest';
 
-import { makeTimerProgressBar } from '../../shared/progress-bar';
+import {
+    makeSegmentBar,
+    makeTimerProgressBar
+} from '../../shared/progress-bar';
+
+describe('makeSegmentBar', () => {
+    it('is empty at 0% and full at 100%', () => {
+        expect(makeSegmentBar(0, 10)).toBe('▱▱▱▱▱▱▱▱▱▱');
+        expect(makeSegmentBar(100, 10)).toBe('▰▰▰▰▰▰▰▰▰▰');
+    });
+
+    it('rounds to the nearest segment but never hides a non-zero share', () => {
+        expect(makeSegmentBar(55, 10)).toBe('▰▰▰▰▰▰▱▱▱▱');
+        expect(makeSegmentBar(1, 10)).toBe('▰▱▱▱▱▱▱▱▱▱');
+    });
+
+    it('clamps out-of-range percents', () => {
+        expect(makeSegmentBar(-5, 4)).toBe('▱▱▱▱');
+        expect(makeSegmentBar(150, 4)).toBe('▰▰▰▰');
+    });
+});
 
 describe('makeTimerProgressBar', () => {
     it('renders a fully empty bar at 0%', () => {

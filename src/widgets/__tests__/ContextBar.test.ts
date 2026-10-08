@@ -153,6 +153,30 @@ describe('ContextBarWidget', () => {
         }, context, DEFAULT_SETTINGS)).toBe('Context: [bar:15.0:32] 30k/200k (15%)');
     });
 
+    it('renders a segment bar with just the percentage in segments mode', () => {
+        const context: RenderContext = {
+            data: {
+                context_window: {
+                    context_window_size: 1000000,
+                    current_usage: {
+                        input_tokens: 140000,
+                        output_tokens: 0,
+                        cache_creation_input_tokens: 0,
+                        cache_read_input_tokens: 0
+                    }
+                }
+            }
+        };
+        const widget = new ContextBarWidget();
+
+        expect(widget.render({
+            id: 'ctx',
+            type: 'context-bar',
+            rawValue: true,
+            metadata: { display: 'segments' }
+        }, context, DEFAULT_SETTINGS)).toBe('▰▱▱▱▱▱▱▱▱▱ 14%');
+    });
+
     it('cycles display modes in the expected order', () => {
         const widget = new ContextBarWidget();
         const base: WidgetItem = { id: 'ctx', type: 'context-bar' };

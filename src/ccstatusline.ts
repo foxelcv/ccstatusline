@@ -26,6 +26,7 @@ import {
     buildConfigWarningBadge,
     calculateMaxWidthsFromPreRendered,
     countPowerlineStartCapSlots,
+    isStackedLabelsActive,
     preRenderAllWidgets,
     renderStatusLine
 } from './utils/renderer';
@@ -35,6 +36,7 @@ import {
     getWidgetSpeedWindowSeconds,
     isWidgetSpeedWindowEnabled
 } from './utils/speed-window';
+import { renderStackedLine } from './utils/stacked-labels';
 import {
     getPackageVersion,
     getTerminalWidth
@@ -199,24 +201,32 @@ async function renderMultipleLines(data: StatusJSON) {
                 globalPowerlineThemeIndex,
                 globalPowerlineStartCapIndex
             };
-            let line = renderStatusLine(lineItems, settings, lineContext, preRenderedWidgets, preCalculatedMaxWidths);
+            const rows = isStackedLabelsActive(settings)
+                ? renderStackedLine(lineItems, settings, lineContext, preRenderedWidgets, preCalculatedMaxWidths)
+                : [renderStatusLine(lineItems, settings, lineContext, preRenderedWidgets, preCalculatedMaxWidths)];
 
-            // Only output the line if it has content (not just ANSI codes)
-            // Strip ANSI codes to check if there's actual text
-            const strippedLine = getVisibleText(line).trim();
+            // Only output the line if it has content (not just ANSI codes). A
+            // stacked line counts by its value row; an all-blank label row is
+            // dropped on its own.
+            const strippedLine = getVisibleText(rows[rows.length - 1] ?? '').trim();
             if (strippedLine.length > 0) {
-                if (configError && !configBadgePrepended) {
-                    // On the error path settings are always inMemoryDefaults(), whose separators render as ' | '.
-                    line = `${buildConfigWarningBadge(settings.colorLevel)} | ${line}`;
-                    configBadgePrepended = true;
+                for (const row of rows) {
+                    if (getVisibleText(row).trim().length === 0)
+                        continue;
+                    let line = row;
+                    if (configError && !configBadgePrepended) {
+                        // On the error path settings are always inMemoryDefaults(), whose separators render as ' | '.
+                        line = `${buildConfigWarningBadge(settings.colorLevel)} | ${line}`;
+                        configBadgePrepended = true;
+                    }
+
+                    // Replace all spaces with non-breaking spaces to prevent VSCode trimming
+                    let outputLine = line.replace(/ /g, '\u00A0');
+
+                    // Add reset code at the beginning to override Claude Code's dim setting
+                    outputLine = '\x1b[0m' + outputLine;
+                    console.log(outputLine);
                 }
-
-                // Replace all spaces with non-breaking spaces to prevent VSCode trimming
-                let outputLine = line.replace(/ /g, '\u00A0');
-
-                // Add reset code at the beginning to override Claude Code's dim setting
-                outputLine = '\x1b[0m' + outputLine;
-                console.log(outputLine);
 
                 globalSeparatorIndex = advanceGlobalSeparatorIndex(globalSeparatorIndex, lineItems, preRenderedWidgets);
                 if (settings.powerline.enabled) {

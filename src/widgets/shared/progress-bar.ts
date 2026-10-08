@@ -25,3 +25,12 @@ export function makeTimerProgressBar(
 
     return bar;
 }
+
+// A segmented gauge (▰▰▰▱▱). Any non-zero share shows at least one segment, so
+// the bar reads empty only when the measured value really is zero.
+export function makeSegmentBar(percent: number, segments: number): string {
+    const clampedPercent = Math.max(0, Math.min(100, percent));
+    const rounded = Math.round((clampedPercent / 100) * segments);
+    const filled = clampedPercent > 0 ? Math.max(1, rounded) : 0;
+    return '▰'.repeat(filled) + '▱'.repeat(segments - filled);
+}

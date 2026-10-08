@@ -46,6 +46,7 @@ describe('CurrentWorkingDirWidget', () => {
         terminalWidthCacheTtlSeconds: 5,
         customCommandCacheTtlSeconds: 5,
         minimalistMode: false,
+        stackedLabels: false,
         powerline: {
             enabled: false,
             separators: [],

@@ -18,16 +18,20 @@ import {
 import { formatTokens } from '../utils/renderer';
 import { makeUsageProgressBar } from '../utils/usage';
 
+import { makeSegmentBar } from './shared/progress-bar';
 import { formatRawOrLabeledValue } from './shared/raw-or-labeled';
 import { makeSliderBar } from './shared/usage-display';
 
 const LABEL = 'Context: ';
 
-type DisplayMode = 'progress' | 'progress-short' | 'slider' | 'slider-only';
+// 'segments' (a 10-segment gauge plus the percentage) is set in settings.json;
+// the editor's toggle cycles only the original four modes.
+type DisplayMode = 'progress' | 'progress-short' | 'slider' | 'slider-only' | 'segments';
+const SEGMENT_COUNT = 10;
 
 function getDisplayMode(item: WidgetItem): DisplayMode {
     const mode = item.metadata?.display;
-    if (mode === 'progress' || mode === 'slider' || mode === 'slider-only') {
+    if (mode === 'progress' || mode === 'slider' || mode === 'slider-only' || mode === 'segments') {
         return mode;
     }
     return 'progress-short';
@@ -54,6 +58,8 @@ export class ContextBarWidget implements Widget {
             modifiers.push('short bar');
         } else if (mode === 'slider-only') {
             modifiers.push('short bar only');
+        } else if (mode === 'segments') {
+            modifiers.push('segments');
         }
 
         return {
@@ -94,6 +100,9 @@ export class ContextBarWidget implements Widget {
             const usedDisplay = formatTokens(50000, tokenFormat, 0);
             const totalDisplay = formatTokens(200000, tokenFormat, 0);
             const percentDisplay = formatPercent(25, percentFormat, 0);
+            if (displayMode === 'segments') {
+                return formatRawOrLabeledValue(item, this.getLabelPrefix(), `${makeSegmentBar(25, SEGMENT_COUNT)} ${percentDisplay}`);
+            }
             if (isBarSliderMode(displayMode)) {
                 const slider = makeSliderBar(25);
                 const sliderDisplay = displayMode === 'slider' ? `${slider} ${usedDisplay}/${totalDisplay} (${percentDisplay})` : slider;
@@ -127,6 +136,10 @@ export class ContextBarWidget implements Widget {
         const usedDisplay = formatTokens(used, tokenFormat, 0);
         const totalDisplay = formatTokens(total, tokenFormat, 0);
         const percentDisplay = formatPercent(clampedPercent, percentFormat, 0);
+
+        if (displayMode === 'segments') {
+            return formatRawOrLabeledValue(item, this.getLabelPrefix(), `${makeSegmentBar(clampedPercent, SEGMENT_COUNT)} ${percentDisplay}`);
+        }
 
         if (isBarSliderMode(displayMode)) {
             const slider = makeSliderBar(clampedPercent);

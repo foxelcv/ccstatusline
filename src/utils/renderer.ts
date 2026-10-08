@@ -862,6 +862,10 @@ function applyMergeTargetHidingToSegment(segment: PreRenderedWidget[]): void {
     }
 }
 
+export function isStackedLabelsActive(settings: Settings): boolean {
+    return settings.stackedLabels && !settings.powerline.enabled;
+}
+
 // Pre-render all widgets once and cache the results
 export function preRenderAllWidgets(
     allLinesWidgets: WidgetItem[][],
@@ -896,7 +900,9 @@ export function preRenderAllWidgets(
                 continue;
             }
 
-            const effectiveWidget = context.minimalist ? { ...widget, rawValue: true } : widget;
+            // Stacked labels move every label to its own row, so values render raw.
+            const forceRaw = context.minimalist === true || isStackedLabelsActive(settings);
+            const effectiveWidget = forceRaw ? { ...widget, rawValue: true } : widget;
             const widgetText = widgetImpl.render(effectiveWidget, context, settings) ?? '';
 
             // Store the rendered content without padding (padding is applied later)
