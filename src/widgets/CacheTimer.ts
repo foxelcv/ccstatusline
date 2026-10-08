@@ -15,6 +15,10 @@ import { CACHE_EMPTY_HIDEABLE_STATE } from './shared/cache-scope';
 import { makeModifierText } from './shared/editor-display';
 import { isHidden } from './shared/hideable';
 import { removeMetadataKeys } from './shared/metadata';
+import {
+    getObservedPromptCache,
+    parseTtlSeconds
+} from './shared/prompt-cache';
 import { formatRawOrLabeledValue } from './shared/raw-or-labeled';
 import {
     getSlotSymbol,
@@ -27,16 +31,24 @@ const LABEL = 'Cache: ';
 
 // Anthropic's ephemeral prompt cache defaults to a 5-minute TTL, but Claude Code
 // also writes 1-hour breakpoints (cache_control ttl: "1h") for the stable prefix.
-// Recent Claude Code reports the real expiry in status JSON as
-// prompt_cache.expires_at, which is used when present. The transcript-derived
-// countdown below stays as the fallback for older versions, where the expiry is
-// not exposed and the configured TTL is the only thing to count down from.
+// Nothing about the window is hardcoded; each value comes from the most
+// authoritative source available, in order:
+//   expiry: prompt_cache.expires_at > newest cache-touching transcript row + TTL
+//   TTL:    prompt_cache.ttl > configured ttlSeconds > 5-minute default
+// The configured TTL therefore only matters on Claude Code versions that do
+// not report prompt_cache (before v2.1.251).
 const TTL_METADATA_KEY = 'ttlSeconds';
 const DEFAULT_TTL_SECONDS = 300;
 const TTL_OPTIONS = [300, 3600] as const; // 5 minutes, 1 hour
 const TOGGLE_TTL_ACTION = 'toggle-ttl';
 
-const SAFETY_MARGIN = 5; // display as COLD 5s before actual expiry
+// Display tuning, overridable per widget through settings.json metadata.
+const SAFETY_MARGIN_METADATA_KEY = 'safetyMarginSeconds'; // show COLD this many seconds early
+const FRESH_PERCENT_METADATA_KEY = 'freshPercent'; // more than this % of the window left: fresh
+const URGENT_PERCENT_METADATA_KEY = 'urgentPercent'; // this % or less left: urgent
+const DEFAULT_SAFETY_MARGIN = 5;
+const DEFAULT_FRESH_PERCENT = 50;
+const DEFAULT_URGENT_PERCENT = 20;
 
 // One editable glyph per display state, so nerd-font / ASCII users can replace
 // the emoji (which ignore the widget's color) with symbols that respect it.
@@ -170,15 +182,39 @@ function scanTailForState(tail: string): TranscriptState | null {
     return null;
 }
 
+// A numeric metadata override, or the fallback when absent or malformed.
+function getNumericMetadata(item: WidgetItem, key: string, fallback: number, isValid: (value: number) => boolean): number {
+    const raw = item.metadata?.[key];
+    if (raw === undefined) {
+        return fallback;
+    }
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && isValid(parsed) ? parsed : fallback;
+}
+
+const isPercent = (value: number): boolean => value >= 0 && value <= 100;
+
+function getSafetyMarginSeconds(item: WidgetItem): number {
+    return getNumericMetadata(item, SAFETY_MARGIN_METADATA_KEY, DEFAULT_SAFETY_MARGIN, value => value >= 0);
+}
+
 // The configured TTL in seconds. Defaults to 5 minutes; the (t)tl keybind cycles
 // 5m/1h, and any other positive value can be set directly in settings.json.
 function getTtlSeconds(item: WidgetItem): number {
-    const raw = item.metadata?.[TTL_METADATA_KEY];
-    if (raw === undefined) {
-        return DEFAULT_TTL_SECONDS;
-    }
-    const parsed = Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) && parsed > SAFETY_MARGIN ? parsed : DEFAULT_TTL_SECONDS;
+    const margin = getSafetyMarginSeconds(item);
+    return getNumericMetadata(item, TTL_METADATA_KEY, DEFAULT_TTL_SECONDS, value => Number.isInteger(value) && value > margin);
+}
+
+interface CacheWindow {
+    ttlSeconds: number;
+    marginSeconds: number;
+}
+
+// The TTL actually in force for this session, see the precedence note at the top.
+function resolveCacheWindow(item: WidgetItem, context: RenderContext): CacheWindow {
+    const ttlSeconds = parseTtlSeconds(getObservedPromptCache(context)?.ttl) ?? getTtlSeconds(item);
+    const margin = getSafetyMarginSeconds(item);
+    return { ttlSeconds, marginSeconds: margin < ttlSeconds ? margin : 0 };
 }
 
 function cycleTtl(item: WidgetItem): WidgetItem {
@@ -201,31 +237,31 @@ function formatTtlLabel(ttlSeconds: number): string {
     return ttlSeconds % 3600 === 0 ? `${ttlSeconds / 3600}h` : `${Math.round(ttlSeconds / 60)}m`;
 }
 
-function getRemainingSeconds(lastAssistant: Date, ttlSeconds: number): number {
+function getRemainingSeconds(lastAssistant: Date, window: CacheWindow): number {
     const elapsedSeconds = (Date.now() - lastAssistant.getTime()) / 1000;
-    return ttlSeconds - SAFETY_MARGIN - elapsedSeconds;
+    return window.ttlSeconds - window.marginSeconds - elapsedSeconds;
 }
 
 /**
- * Seconds left according to Claude Code's own prompt_cache.expires_at, or null
- * when the field is absent (older Claude Code) or the session has not cached
- * anything yet. Reported expiry beats any countdown inferred from timestamps:
- * it survives a resumed session, and it is right even when the last turn read a
- * cache entry written much earlier.
+ * Seconds left according to Claude Code's own prompt_cache, or null when it
+ * carries no usable signal (older Claude Code, or nothing cached yet).
+ * Reported state beats any countdown inferred from timestamps: it survives a
+ * resumed session, and it is right even when the last turn read a cache entry
+ * written much earlier. warm === false is authoritative even without an expiry.
  */
-function getReportedRemainingSeconds(context: RenderContext): number | null {
-    const cache = context.data?.prompt_cache;
-    if (!cache || cache.caching_observed === false) {
-        return null;
-    }
-    const expiresAt = cache.expires_at;
-    if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) {
+function getReportedRemainingSeconds(context: RenderContext, window: CacheWindow): number | null {
+    const cache = getObservedPromptCache(context);
+    if (!cache) {
         return null;
     }
     if (cache.warm === false) {
         return 0;
     }
-    return expiresAt - Date.now() / 1000;
+    const expiresAt = cache.expires_at;
+    if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) {
+        return null;
+    }
+    return expiresAt - Date.now() / 1000 - window.marginSeconds;
 }
 
 function formatCountdown(remaining: number): string {
@@ -238,15 +274,15 @@ function formatCountdown(remaining: number): string {
 }
 
 // The glyph for the current drain state (excluding HOT, handled in render).
-function getStateSymbol(item: WidgetItem, remaining: number, ttlSeconds: number): string {
+function getStateSymbol(item: WidgetItem, remaining: number, window: CacheWindow): string {
     if (remaining <= 0) {
         return getSlotSymbol(item, COLD_SLOT);
     }
-    const pct = remaining / (ttlSeconds - SAFETY_MARGIN);
-    if (pct > 0.5) {
+    const percentLeft = (remaining / (window.ttlSeconds - window.marginSeconds)) * 100;
+    if (percentLeft > getNumericMetadata(item, FRESH_PERCENT_METADATA_KEY, DEFAULT_FRESH_PERCENT, isPercent)) {
         return getSlotSymbol(item, FRESH_SLOT);
     }
-    if (pct > 0.2) {
+    if (percentLeft > getNumericMetadata(item, URGENT_PERCENT_METADATA_KEY, DEFAULT_URGENT_PERCENT, isPercent)) {
         return getSlotSymbol(item, DRAINING_SLOT);
     }
     return getSlotSymbol(item, URGENT_SLOT);
@@ -259,7 +295,7 @@ function withGlyph(symbol: string, text: string): string {
 
 export class CacheTimerWidget implements Widget {
     getDefaultColor(): string { return 'brightCyan'; }
-    getDescription(): string { return 'Shows time remaining on the prompt cache TTL (5m by default, 1h configurable)'; }
+    getDescription(): string { return 'Shows time remaining on the prompt cache (Claude Code reported expiry; configurable fallback TTL)'; }
     getDisplayName(): string { return 'Cache Timer'; }
     getCategory(): string { return 'Session'; }
     getLabelPrefix(): string { return LABEL; }
@@ -296,16 +332,16 @@ export class CacheTimerWidget implements Widget {
             return formatRawOrLabeledValue(item, this.getLabelPrefix(), withGlyph(getSlotSymbol(item, FRESH_SLOT), '4:52'));
         }
 
+        const window = resolveCacheWindow(item, context);
+        const reportedRemaining = getReportedRemainingSeconds(context, window);
+        if (reportedRemaining !== null) {
+            const glyph = getStateSymbol(item, reportedRemaining, window);
+            return formatRawOrLabeledValue(item, this.getLabelPrefix(), withGlyph(glyph, formatCountdown(reportedRemaining)));
+        }
+
         const transcriptPath = context.data?.transcript_path;
         if (!transcriptPath) {
             return hideWhenEmpty ? null : formatRawOrLabeledValue(item, this.getLabelPrefix(), 'n/a');
-        }
-
-        const reportedRemaining = getReportedRemainingSeconds(context);
-        if (reportedRemaining !== null) {
-            const ttlSeconds = getTtlSeconds(item);
-            const glyph = getStateSymbol(item, reportedRemaining, ttlSeconds);
-            return formatRawOrLabeledValue(item, 'Cache: ', withGlyph(glyph, formatCountdown(reportedRemaining)));
         }
 
         const state = getTranscriptState(transcriptPath);
@@ -319,9 +355,8 @@ export class CacheTimerWidget implements Widget {
             return hideWhenEmpty ? null : formatRawOrLabeledValue(item, this.getLabelPrefix(), 'n/a');
         }
 
-        const ttlSeconds = getTtlSeconds(item);
-        const remaining = getRemainingSeconds(lastAssistant, ttlSeconds);
-        const glyph = getStateSymbol(item, remaining, ttlSeconds);
+        const remaining = getRemainingSeconds(lastAssistant, window);
+        const glyph = getStateSymbol(item, remaining, window);
 
         return formatRawOrLabeledValue(item, this.getLabelPrefix(), withGlyph(glyph, formatCountdown(remaining)));
     }

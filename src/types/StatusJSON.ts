@@ -74,12 +74,26 @@ export const StatusJSONSchema = z.looseObject({
     // Claude Code reports the live prompt-cache state, including the real
     // expiry timestamp, so consumers do not have to infer it from transcript
     // timings. Absent on older Claude Code versions.
+    // Miss fields need v2.1.251+, cause fields v2.1.260+.
     prompt_cache: z.object({
         warm: z.boolean().nullable().optional(),
         caching_observed: z.boolean().nullable().optional(),
         ttl: z.string().nullable().optional(),
         expires_at: CoercedNumberSchema.nullable().optional(), // Unix epoch seconds
+        requests: CoercedNumberSchema.nullable().optional(),
+        misses: CoercedNumberSchema.nullable().optional(),
+        expected_rebuilds: CoercedNumberSchema.nullable().optional(),
         hit_ratio: CoercedNumberSchema.nullable().optional(),
+        cache_write_tokens: CoercedNumberSchema.nullable().optional(),
+        miss_recache_tokens: CoercedNumberSchema.nullable().optional(),
+        last_miss_at: CoercedNumberSchema.nullable().optional(), // Unix epoch seconds, request start
+        last_miss_cause: z.looseObject({
+            causes: z.array(z.string()).nullable().optional(),
+            tools_added: CoercedNumberSchema.nullable().optional(),
+            tools_removed: CoercedNumberSchema.nullable().optional(),
+            system_char_delta: CoercedNumberSchema.nullable().optional()
+        }).nullable().optional(),
+        miss_causes: z.record(z.string(), CoercedNumberSchema).nullable().optional(),
         recache_tokens_if_cold: CoercedNumberSchema.nullable().optional()
     }).nullable().optional(),
     rate_limits: z.object({

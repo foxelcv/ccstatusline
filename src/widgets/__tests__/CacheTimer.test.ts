@@ -233,4 +233,66 @@ describe('CacheTimer widget', () => {
         expect(widget.getEditorDisplay(item({ metadata: { ttlSeconds: '3600' } })).modifierText).toBe('(ttl 1h)');
         expect(widget.getEditorDisplay(item({ metadata: { ttlSeconds: '3600', hide: 'empty' } })).modifierText).toBe('(ttl 1h)');
     });
+
+    describe('with Claude Code reported prompt_cache', () => {
+        const inSeconds = (seconds: number): number => Date.now() / 1000 + seconds;
+        const reported = (promptCache: Record<string, unknown>, lines?: string[]): RenderContext => {
+            const base = lines ? transcriptContext(lines) : { data: {} };
+            return { data: { ...base.data, prompt_cache: promptCache } };
+        };
+
+        it('counts down from the reported expiry even before a transcript exists', () => {
+            const widget = new CacheTimerWidget();
+            const context = reported({ warm: true, caching_observed: true, ttl: '1h', expires_at: inSeconds(2400) });
+            expect(widget.render(item(), context, DEFAULT_SETTINGS)).toMatch(/^Cache: 🟢 (39|40):\d{2}$/);
+        });
+
+        it('scales the state glyph to the reported TTL instead of the 5-minute default', () => {
+            const widget = new CacheTimerWidget();
+            const oneHour = (expiresIn: number) => reported({ warm: true, caching_observed: true, ttl: '1h', expires_at: inSeconds(expiresIn) });
+            expect(widget.render(item(), oneHour(1200), DEFAULT_SETTINGS)).toMatch(/^Cache: 🟡 \d+:\d{2}$/);
+            expect(widget.render(item(), oneHour(300), DEFAULT_SETTINGS)).toMatch(/^Cache: 🔴 \d+:\d{2}$/);
+        });
+
+        it('lets the reported TTL win over a configured TTL', () => {
+            const widget = new CacheTimerWidget();
+            const context = reported({ warm: true, caching_observed: true, ttl: '1h', expires_at: inSeconds(1200) });
+            expect(widget.render(item({ metadata: { ttlSeconds: '300' } }), context, DEFAULT_SETTINGS)).toMatch(/^Cache: 🟡 \d+:\d{2}$/);
+        });
+
+        it('reports COLD when Claude Code says the cache is not warm, even without an expiry', () => {
+            const widget = new CacheTimerWidget();
+            const context = reported({ warm: false, caching_observed: true, ttl: '1h', expires_at: null }, [assistant(10)]);
+            expect(widget.render(item(), context, DEFAULT_SETTINGS)).toBe('Cache: ❄️ COLD');
+        });
+
+        it('uses the reported TTL for the transcript fallback when no expiry is reported', () => {
+            const widget = new CacheTimerWidget();
+            const context = reported({ caching_observed: true, ttl: '1h' }, [assistant(600)]);
+            expect(widget.render(item(), context, DEFAULT_SETTINGS)).toMatch(/^Cache: 🟢 \d+:\d{2}$/);
+        });
+
+        it('treats caching_observed=false as no signal and keeps the transcript logic', () => {
+            const widget = new CacheTimerWidget();
+            const context = reported({ caching_observed: false, expires_at: inSeconds(1000) }, [assistant(400)]);
+            expect(widget.render(item(), context, DEFAULT_SETTINGS)).toBe('Cache: ❄️ COLD');
+        });
+
+        it('honours configurable fresh and urgent thresholds', () => {
+            const widget = new CacheTimerWidget();
+            const context = reported({ warm: true, caching_observed: true, ttl: '1h', expires_at: inSeconds(2400) });
+            // ~67% left: fresh by default, draining once "fresh" requires 80%.
+            expect(widget.render(item({ metadata: { freshPercent: '80' } }), context, DEFAULT_SETTINGS)).toMatch(/^Cache: 🟡 \d+:\d{2}$/);
+            // ~33% left: draining by default, urgent once "urgent" starts at 40%.
+            const third = reported({ warm: true, caching_observed: true, ttl: '1h', expires_at: inSeconds(1200) });
+            expect(widget.render(item({ metadata: { urgentPercent: '40' } }), third, DEFAULT_SETTINGS)).toMatch(/^Cache: 🔴 \d+:\d{2}$/);
+        });
+
+        it('honours a configurable safety margin', () => {
+            const widget = new CacheTimerWidget();
+            // 298s into a 5-minute TTL: inside the default 5s margin, outside a 0s margin.
+            expect(widget.render(item(), transcriptContext([assistant(298)]), DEFAULT_SETTINGS)).toBe('Cache: ❄️ COLD');
+            expect(widget.render(item({ metadata: { safetyMarginSeconds: '0' } }), transcriptContext([assistant(298)]), DEFAULT_SETTINGS)).toMatch(/^Cache: 🔴 0:0\d$/);
+        });
+    });
 });
