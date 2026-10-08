@@ -11,6 +11,11 @@ import type {
     WidgetItem
 } from '../types/Widget';
 
+import {
+    isCacheAlertEnabled,
+    styleCacheAlert,
+    type CacheAlertLevel
+} from './shared/cache-alert';
 import { CACHE_EMPTY_HIDEABLE_STATE } from './shared/cache-scope';
 import { makeModifierText } from './shared/editor-display';
 import { isHidden } from './shared/hideable';
@@ -273,19 +278,25 @@ function formatCountdown(remaining: number): string {
     return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-// The glyph for the current drain state (excluding HOT, handled in render).
-function getStateSymbol(item: WidgetItem, remaining: number, window: CacheWindow): string {
+interface DrainState {
+    slot: SymbolSlot;
+    alert: CacheAlertLevel;
+}
+
+// The current drain state (excluding HOT, handled in render): its glyph and
+// how loudly the optional cold alert should style it.
+function getDrainState(item: WidgetItem, remaining: number, window: CacheWindow): DrainState {
     if (remaining <= 0) {
-        return getSlotSymbol(item, COLD_SLOT);
+        return { slot: COLD_SLOT, alert: 'cold' };
     }
     const percentLeft = (remaining / (window.ttlSeconds - window.marginSeconds)) * 100;
     if (percentLeft > getNumericMetadata(item, FRESH_PERCENT_METADATA_KEY, DEFAULT_FRESH_PERCENT, isPercent)) {
-        return getSlotSymbol(item, FRESH_SLOT);
+        return { slot: FRESH_SLOT, alert: 'normal' };
     }
     if (percentLeft > getNumericMetadata(item, URGENT_PERCENT_METADATA_KEY, DEFAULT_URGENT_PERCENT, isPercent)) {
-        return getSlotSymbol(item, DRAINING_SLOT);
+        return { slot: DRAINING_SLOT, alert: 'normal' };
     }
-    return getSlotSymbol(item, URGENT_SLOT);
+    return { slot: URGENT_SLOT, alert: 'urgent' };
 }
 
 // Joins a glyph to its countdown; a blanked glyph collapses the leading space.
@@ -325,40 +336,44 @@ export class CacheTimerWidget implements Widget {
         return null;
     }
 
-    render(item: WidgetItem, context: RenderContext, _settings: Settings): string | null {
+    render(item: WidgetItem, context: RenderContext, settings: Settings): string | null {
         const hideWhenEmpty = isHidden(item, CACHE_EMPTY_HIDEABLE_STATE.key);
+        const output = (value: string, alert: CacheAlertLevel = 'normal'): string => {
+            const text = formatRawOrLabeledValue(item, this.getLabelPrefix(), value);
+            return isCacheAlertEnabled(item) ? styleCacheAlert(text, alert, item, settings, this.getDefaultColor()) : text;
+        };
+        const countdown = (remaining: number, window: CacheWindow): string => {
+            const state = getDrainState(item, remaining, window);
+            return output(withGlyph(getSlotSymbol(item, state.slot), formatCountdown(remaining)), state.alert);
+        };
 
         if (context.isPreview) {
-            return formatRawOrLabeledValue(item, this.getLabelPrefix(), withGlyph(getSlotSymbol(item, FRESH_SLOT), '4:52'));
+            return output(withGlyph(getSlotSymbol(item, FRESH_SLOT), '4:52'));
         }
 
         const window = resolveCacheWindow(item, context);
         const reportedRemaining = getReportedRemainingSeconds(context, window);
         if (reportedRemaining !== null) {
-            const glyph = getStateSymbol(item, reportedRemaining, window);
-            return formatRawOrLabeledValue(item, this.getLabelPrefix(), withGlyph(glyph, formatCountdown(reportedRemaining)));
+            return countdown(reportedRemaining, window);
         }
 
         const transcriptPath = context.data?.transcript_path;
         if (!transcriptPath) {
-            return hideWhenEmpty ? null : formatRawOrLabeledValue(item, this.getLabelPrefix(), 'n/a');
+            return hideWhenEmpty ? null : output('n/a');
         }
 
         const state = getTranscriptState(transcriptPath);
 
         if (state.isWorking) {
-            return formatRawOrLabeledValue(item, this.getLabelPrefix(), withGlyph(getSlotSymbol(item, HOT_SLOT), 'HOT'));
+            return output(withGlyph(getSlotSymbol(item, HOT_SLOT), 'HOT'));
         }
 
         const { lastAssistant } = state;
         if (!lastAssistant) {
-            return hideWhenEmpty ? null : formatRawOrLabeledValue(item, this.getLabelPrefix(), 'n/a');
+            return hideWhenEmpty ? null : output('n/a');
         }
 
-        const remaining = getRemainingSeconds(lastAssistant, window);
-        const glyph = getStateSymbol(item, remaining, window);
-
-        return formatRawOrLabeledValue(item, this.getLabelPrefix(), withGlyph(glyph, formatCountdown(remaining)));
+        return countdown(getRemainingSeconds(lastAssistant, window), window);
     }
 
     getCustomKeybinds(): CustomKeybind[] {
@@ -370,6 +385,11 @@ export class CacheTimerWidget implements Widget {
 
     renderEditor(props: WidgetEditorProps) {
         return renderSymbolSlotsEditor(props, SYMBOL_SLOTS);
+    }
+
+    // With the cold alert on, render() emits the foreground for every state.
+    preservesRenderedColors(item: WidgetItem): boolean {
+        return isCacheAlertEnabled(item);
     }
 
     supportsRawValue(): boolean { return true; }

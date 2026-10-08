@@ -1,3 +1,4 @@
+import chalk from 'chalk';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -12,6 +13,7 @@ import {
 import type { RenderContext } from '../../types';
 import { DEFAULT_SETTINGS } from '../../types/Settings';
 import type { WidgetItem } from '../../types/Widget';
+import { updateColorMap } from '../../utils/colors';
 import { CacheTimerWidget } from '../CacheTimer';
 
 const item = (extra: Partial<WidgetItem> = {}): WidgetItem => ({ id: 'cache-timer', type: 'cache-timer', ...extra });
@@ -293,6 +295,44 @@ describe('CacheTimer widget', () => {
             // 298s into a 5-minute TTL: inside the default 5s margin, outside a 0s margin.
             expect(widget.render(item(), transcriptContext([assistant(298)]), DEFAULT_SETTINGS)).toBe('Cache: ❄️ COLD');
             expect(widget.render(item({ metadata: { safetyMarginSeconds: '0' } }), transcriptContext([assistant(298)]), DEFAULT_SETTINGS)).toMatch(/^Cache: 🔴 0:0\d$/);
+        });
+
+        describe('with the cold alert enabled', () => {
+            const ansi16 = { ...DEFAULT_SETTINGS, colorLevel: 1 as const };
+            const alerting = item({ metadata: { coldAlert: 'true' } });
+            const originalLevel = chalk.level;
+            beforeEach(() => {
+                chalk.level = 1;
+                updateColorMap();
+            });
+            afterEach(() => {
+                chalk.level = originalLevel;
+                updateColorMap();
+            });
+
+            it('owns its colors only when the alert is enabled', () => {
+                const widget = new CacheTimerWidget();
+                expect(widget.preservesRenderedColors(item())).toBe(false);
+                expect(widget.preservesRenderedColors(alerting)).toBe(true);
+            });
+
+            it('renders a cold cache as a bold white-on-red block', () => {
+                const widget = new CacheTimerWidget();
+                const context = reported({ warm: false, caching_observed: true, ttl: '1h', expires_at: null });
+                expect(widget.render(alerting, context, ansi16)).toBe('\x1b[1m\x1b[41m\x1b[97mCache: ❄️ COLD\x1b[39m\x1b[49m\x1b[22m');
+            });
+
+            it('pre-warns in the urgent band and keeps the widget color otherwise', () => {
+                const widget = new CacheTimerWidget();
+                const at = (expiresIn: number) => reported({ warm: true, caching_observed: true, ttl: '1h', expires_at: inSeconds(expiresIn) });
+                expect(widget.render(alerting, at(300), ansi16)).toMatch(/^\x1b\[1m\x1b\[93mCache: 🔴 \d+:\d{2}\x1b\[39m\x1b\[22m$/);
+                expect(widget.render(alerting, at(2400), ansi16)).toMatch(/^\x1b\[96mCache: 🟢 \d+:\d{2}\x1b\[39m$/);
+            });
+
+            it('also alerts when the transcript fallback runs out', () => {
+                const widget = new CacheTimerWidget();
+                expect(widget.render(alerting, transcriptContext([assistant(400)]), ansi16)).toBe('\x1b[1m\x1b[41m\x1b[97mCache: ❄️ COLD\x1b[39m\x1b[49m\x1b[22m');
+            });
         });
     });
 });

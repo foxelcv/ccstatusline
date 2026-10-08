@@ -11,6 +11,11 @@ import type {
 import { formatTokens } from '../utils/format-tokens';
 import { resolveNumberFormat } from '../utils/number-format';
 
+import {
+    isCacheAlertEnabled,
+    styleCacheAlert,
+    type CacheAlertLevel
+} from './shared/cache-alert';
 import { CACHE_EMPTY_HIDEABLE_STATE } from './shared/cache-scope';
 import { isHidden } from './shared/hideable';
 import { getObservedPromptCache } from './shared/prompt-cache';
@@ -56,13 +61,17 @@ export class CacheRecacheWidget implements Widget {
             return isHidden(item, CACHE_EMPTY_HIDEABLE_STATE.key) ? null : formatRawOrLabeledValue(item, this.getLabelPrefix(), 'n/a');
         }
 
+        const output = (value: string, alert: CacheAlertLevel): string => {
+            const text = formatRawOrLabeledValue(item, this.getLabelPrefix(), value);
+            return isCacheAlertEnabled(item) ? styleCacheAlert(text, alert, item, settings, this.getDefaultColor()) : text;
+        };
         const amount = formatTokens(tokens, format);
         if (cache.warm === false) {
             const glyph = getSlotSymbol(item, COLD_SLOT);
-            return formatRawOrLabeledValue(item, this.getLabelPrefix(), glyph.length > 0 ? `${glyph} ${amount}` : amount);
+            return output(glyph.length > 0 ? `${glyph} ${amount}` : amount, 'cold');
         }
 
-        return isHidden(item, WARM_HIDEABLE_STATE.key) ? null : formatRawOrLabeledValue(item, this.getLabelPrefix(), amount);
+        return isHidden(item, WARM_HIDEABLE_STATE.key) ? null : output(amount, 'normal');
     }
 
     getCustomKeybinds(): CustomKeybind[] {
@@ -71,6 +80,11 @@ export class CacheRecacheWidget implements Widget {
 
     renderEditor(props: WidgetEditorProps) {
         return renderSymbolSlotsEditor(props, [COLD_SLOT]);
+    }
+
+    // With the cold alert on, render() emits the foreground for both states.
+    preservesRenderedColors(item: WidgetItem): boolean {
+        return isCacheAlertEnabled(item);
     }
 
     supportsRawValue(): boolean { return true; }

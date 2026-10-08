@@ -1,3 +1,4 @@
+import chalk from 'chalk';
 import {
     describe,
     expect,
@@ -7,6 +8,7 @@ import {
 import type { RenderContext } from '../../types';
 import { DEFAULT_SETTINGS } from '../../types/Settings';
 import type { WidgetItem } from '../../types/Widget';
+import { updateColorMap } from '../../utils/colors';
 import { CacheRecacheWidget } from '../CacheRecache';
 
 const item = (extra: Partial<WidgetItem> = {}): WidgetItem => ({ id: 'cache-recache', type: 'cache-recache', ...extra });
@@ -30,6 +32,24 @@ describe('CacheRecache widget', () => {
         const widget = new CacheRecacheWidget();
         expect(widget.render(item(), cold, DEFAULT_SETTINGS)).toBe('Recache: ❄️ 109.0k');
         expect(widget.render(item({ metadata: { symbolCold: '!' } }), cold, DEFAULT_SETTINGS)).toBe('Recache: ! 109.0k');
+    });
+
+    it('turns into a bold white-on-red block when cold with the alert enabled', () => {
+        const widget = new CacheRecacheWidget();
+        const alerting = item({ metadata: { coldAlert: 'true' } });
+        const ansi16 = { ...DEFAULT_SETTINGS, colorLevel: 1 as const };
+        const originalLevel = chalk.level;
+        chalk.level = 1;
+        updateColorMap();
+        try {
+            expect(widget.preservesRenderedColors(item())).toBe(false);
+            expect(widget.preservesRenderedColors(alerting)).toBe(true);
+            expect(widget.render(alerting, cold, ansi16)).toBe('\x1b[1m\x1b[41m\x1b[97mRecache: ❄️ 109.0k\x1b[39m\x1b[49m\x1b[22m');
+            expect(widget.render(alerting, warm, ansi16)).toBe('\x1b[35mRecache: 109.0k\x1b[39m');
+        } finally {
+            chalk.level = originalLevel;
+            updateColorMap();
+        }
     });
 
     it('can stay hidden until the cache goes cold', () => {
