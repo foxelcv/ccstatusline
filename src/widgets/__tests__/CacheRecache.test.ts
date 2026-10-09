@@ -72,6 +72,49 @@ describe('CacheRecache widget', () => {
         expect(widget.render(item({ numberFormat: { style: 'compact' } }), warm, DEFAULT_SETTINGS)).toBe('Recache: 109k');
     });
 
+    describe('with the cost display', () => {
+        const priced = (warmState: boolean, extra: Record<string, unknown> = {}): RenderContext => ({
+            data: {
+                model: { id: 'claude-opus-5-5' },
+                prompt_cache: { caching_observed: true, warm: warmState, ttl: '1h', recache_tokens_if_cold: 503683, ...extra }
+            }
+        });
+        const costItem = (metadata: Record<string, string> = {}) => item({ metadata: { cost: 'true', ...metadata } });
+
+        it('shows the warm price of the next message with the cold price beside it', () => {
+            const widget = new CacheRecacheWidget();
+            expect(widget.render(costItem(), priced(true), DEFAULT_SETTINGS)).toBe('Recache: ≈$0.10 (❄️ $4.03)');
+            expect(widget.render(costItem({ symbolCold: '' }), priced(true), DEFAULT_SETTINGS)).toBe('Recache: ≈$0.10 (cold $4.03)');
+        });
+
+        it('shows only the rewrite price once the cache is cold', () => {
+            const widget = new CacheRecacheWidget();
+            expect(widget.render(costItem(), priced(false), DEFAULT_SETTINGS)).toBe('Recache: ❄️ ≈$4.03');
+        });
+
+        it('prices the rewrite at the TTL Claude Code reports', () => {
+            const widget = new CacheRecacheWidget();
+            expect(widget.render(costItem(), priced(false, { ttl: '5m' }), DEFAULT_SETTINGS)).toBe('Recache: ❄️ ≈$2.52');
+        });
+
+        it('falls back to tokens for a model without a price', () => {
+            const widget = new CacheRecacheWidget();
+            const unknown: RenderContext = { data: { model: { id: 'gpt-6' }, prompt_cache: { caching_observed: true, warm: false, recache_tokens_if_cold: 109044 } } };
+            expect(widget.render(costItem(), unknown, DEFAULT_SETTINGS)).toBe('Recache: ❄️ 109.0k');
+        });
+
+        it('keeps n/a and the hide rules', () => {
+            const widget = new CacheRecacheWidget();
+            expect(widget.render(costItem(), priced(true, { recache_tokens_if_cold: null }), DEFAULT_SETTINGS)).toBe('Recache: n/a');
+            expect(widget.render(costItem({ hide: 'warm' }), priced(true), DEFAULT_SETTINGS)).toBeNull();
+        });
+
+        it('renders a priced preview', () => {
+            const widget = new CacheRecacheWidget();
+            expect(widget.render(costItem(), { isPreview: true }, DEFAULT_SETTINGS)).toBe('Recache: ≈$0.10 (❄️ $4.03)');
+        });
+    });
+
     it('declares its hideable states', () => {
         const widget = new CacheRecacheWidget();
         expect(widget.getHideableStates().map(state => state.key)).toEqual(['empty', 'warm']);

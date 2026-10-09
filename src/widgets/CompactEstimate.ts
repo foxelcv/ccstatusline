@@ -7,10 +7,7 @@ import type {
     WidgetItem
 } from '../types/Widget';
 import { getContextWindowMetrics } from '../utils/context-window';
-import {
-    estimateCompactCost,
-    resolveModelPrice
-} from '../utils/model-pricing';
+import { estimateCompactCost } from '../utils/model-pricing';
 import {
     formatCost,
     resolveNumberFormat
@@ -23,6 +20,7 @@ import {
 } from './shared/cache-alert';
 import { CACHE_EMPTY_HIDEABLE_STATE } from './shared/cache-scope';
 import { isHidden } from './shared/hideable';
+import { resolveSessionModelPrice } from './shared/model-price';
 import { getObservedPromptCache } from './shared/prompt-cache';
 import { formatRawOrLabeledValue } from './shared/raw-or-labeled';
 
@@ -67,8 +65,7 @@ export class CompactEstimateWidget implements Widget {
             return output(`≈${formatCost(0.2, costFormat)} (≤${formatCost(1.04, costFormat)})`);
         }
 
-        const model = context.data?.model;
-        const price = resolveModelPrice(typeof model === 'string' ? model : model?.id, settings.modelPricing);
+        const price = resolveSessionModelPrice(context, settings);
         const contextTokens = getContextWindowMetrics(context.data).contextLengthTokens ?? context.tokenMetrics?.contextLength ?? null;
         if (!price || contextTokens === null) {
             return isHidden(item, CACHE_EMPTY_HIDEABLE_STATE.key) ? null : output('n/a');

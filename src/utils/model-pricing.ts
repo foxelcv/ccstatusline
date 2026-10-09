@@ -61,6 +61,24 @@ function ratesFor(price: ModelPrice, promptTokens: number): ModelPriceRates {
     return long && promptTokens > long.threshold ? long : price;
 }
 
+export interface NextRequestCostEstimate {
+    warm: number; // the prefix is read from cache
+    cold: number; // the cache lapsed and the prefix is written again
+}
+
+// What re-sending the cached prefix costs on the next request. Output and any
+// follow-up tool calls are left out: their size cannot be known in advance.
+// The rewrite is priced at the TTL tier the cache is written with (Claude Code
+// reports it); an unknown TTL takes the dearer 1-hour rate.
+export function estimateNextRequestCost(price: ModelPrice, prefixTokens: number, ttlSeconds: number | null): NextRequestCostEstimate {
+    const rates = ratesFor(price, prefixTokens);
+    const writeRate = ttlSeconds !== null && ttlSeconds <= 300 ? rates.write5m : rates.write1h;
+    return {
+        warm: prefixTokens * rates.read / 1e6,
+        cold: prefixTokens * writeRate / 1e6
+    };
+}
+
 export function estimateCompactCost(price: ModelPrice, contextTokens: number, outputTokens: number): CompactCostEstimate {
     const rates = ratesFor(price, contextTokens);
     const writeRate = price.compactWrite === '5m' ? rates.write5m : rates.write1h;

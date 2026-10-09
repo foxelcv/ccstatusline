@@ -6,6 +6,7 @@ import {
 
 import {
     estimateCompactCost,
+    estimateNextRequestCost,
     resolveModelPrice
 } from '../model-pricing';
 
@@ -51,5 +52,23 @@ describe('estimateCompactCost', () => {
         expect(price.compactRewrites).toBe(true);
         expect(estimateCompactCost(price, 315124, 7270).rewrite).toBeCloseTo(315124 * 1e-6 + 7270 * 2.5e-6, 6);
         expect(estimateCompactCost(price, 50000, 7270).rewrite).toBeCloseTo(50000 * 0.2e-6 + 7270 * 0.5e-6, 6);
+    });
+});
+
+describe('estimateNextRequestCost', () => {
+    it('reads the prefix while warm and rewrites it at the reported TTL rate once cold', () => {
+        // Opus 5.5 after an 87-minute idle gap: 503,683 tokens rewritten at the 1-hour rate.
+        const oneHour = estimateNextRequestCost(priceOf('claude-opus-5-5'), 503683, 3600);
+        expect(oneHour.warm).toBeCloseTo(503683 * 0.2e-6, 6);
+        expect(oneHour.cold).toBeCloseTo(503683 * 8e-6, 6);
+        expect(estimateNextRequestCost(priceOf('claude-opus-5-5'), 503683, 300).cold).toBeCloseTo(503683 * 5e-6, 6);
+    });
+
+    it('assumes the 1-hour rate when the TTL is unknown, so it errs high', () => {
+        expect(estimateNextRequestCost(priceOf('claude-sonnet-5-5'), 100000, null).cold).toBeCloseTo(100000 * 4e-6, 6);
+    });
+
+    it('uses the long-context prices above the threshold (Haiku 5.5)', () => {
+        expect(estimateNextRequestCost(priceOf('claude-haiku-5-5'), 200000, 3600).cold).toBeCloseTo(200000 * 1e-6, 6);
     });
 });
