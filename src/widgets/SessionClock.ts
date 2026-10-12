@@ -14,6 +14,21 @@ const LABEL = 'Session: ';
 
 const ZERO_HIDEABLE_STATE: HideableState = { key: 'zero', label: 'when under 1 minute' };
 
+const DEFAULT_IDLE_GAP_MINUTES = 30;
+
+// metadata mode="active": show time actually spent working, read from the
+// transcript, instead of Claude Code's total_duration_ms. That figure is wall
+// clock since the session started and is carried over on resume, so a session
+// resumed days later reads as hundreds of hours. Gaps longer than idleMinutes
+// count as idle. Returns null when the item is not in active mode.
+export function getActiveIdleGapMinutes(item: WidgetItem): number | null {
+    if (item.metadata?.mode !== 'active') {
+        return null;
+    }
+    const parsed = Number.parseFloat(item.metadata.idleMinutes ?? '');
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_IDLE_GAP_MINUTES;
+}
+
 function formatDurationFromMs(durationMs: number): string {
     const totalMinutes = Math.floor(durationMs / (1000 * 60));
 
@@ -54,6 +69,13 @@ export class SessionClockWidget implements Widget {
         }
 
         const hideZero = isHidden(item, ZERO_HIDEABLE_STATE.key);
+
+        if (getActiveIdleGapMinutes(item) !== null && context.sessionDuration) {
+            if (context.sessionDuration === '<1m' && hideZero) {
+                return null;
+            }
+            return formatRawOrLabeledValue(item, this.getLabelPrefix(), context.sessionDuration);
+        }
 
         const durationMs = context.data?.cost?.total_duration_ms;
         if (typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0) {

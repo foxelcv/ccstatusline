@@ -36,6 +36,10 @@ export interface SpeedMetricsCollection {
 
 export interface TranscriptAnalysisOptions {
     includeSessionDuration?: boolean;
+    // When set, session duration sums only the gaps between transcript events
+    // that are no longer than this, so idle time (overnight, resumed days
+    // later) does not count. Unset keeps the first-to-last-event span.
+    sessionIdleGapMinutes?: number;
     includeSpeedMetrics?: boolean;
     includeSubagents?: boolean;
     speedWindowSeconds?: number[];
@@ -475,12 +479,12 @@ function buildSpeedMetricsCollection(collected: CollectedSpeedMetrics[], windowS
     };
 }
 
-function formatSessionDuration(firstTimestampMs: number | null, lastTimestampMs: number | null): string | null {
-    if (firstTimestampMs === null || lastTimestampMs === null) {
+function formatSessionDuration(durationMs: number | null): string | null {
+    if (durationMs === null) {
         return null;
     }
 
-    const totalMinutes = Math.floor((lastTimestampMs - firstTimestampMs) / (1000 * 60));
+    const totalMinutes = Math.floor(durationMs / (1000 * 60));
     if (totalMinutes < 1) {
         return '<1m';
     }
@@ -537,6 +541,10 @@ async function scanTranscript(transcriptPath: string, options: TranscriptScanOpt
         : null;
     let firstTimestampMs: number | null = null;
     let lastTimestampMs: number | null = null;
+    let activeDurationMs = 0;
+    const idleGapMs = typeof options.sessionIdleGapMinutes === 'number' && options.sessionIdleGapMinutes > 0
+        ? options.sessionIdleGapMinutes * 60 * 1000
+        : null;
     let thinkingEffort: ResolvedThinkingEffort | undefined;
     let sessionName: string | null = null;
 
@@ -552,6 +560,12 @@ async function scanTranscript(transcriptPath: string, options: TranscriptScanOpt
                 collectTokenMetricRecord(tokenState, data, timestampMs);
             }
             if (options.includeSessionDuration && timestampMs !== null) {
+                if (idleGapMs !== null && lastTimestampMs !== null) {
+                    const gap = timestampMs - lastTimestampMs;
+                    if (gap > 0 && gap <= idleGapMs) {
+                        activeDurationMs += gap;
+                    }
+                }
                 firstTimestampMs ??= timestampMs;
                 lastTimestampMs = timestampMs;
             }
@@ -599,7 +613,9 @@ async function scanTranscript(transcriptPath: string, options: TranscriptScanOpt
         return {
             tokenMetrics: tokenState ? finishTokenMetrics(tokenState) : null,
             sessionDuration: options.includeSessionDuration
-                ? formatSessionDuration(firstTimestampMs, lastTimestampMs)
+                ? formatSessionDuration(firstTimestampMs === null || lastTimestampMs === null
+                    ? null
+                    : (idleGapMs !== null ? activeDurationMs : lastTimestampMs - firstTimestampMs))
                 : null,
             speedMetricsCollection,
             compactionData,

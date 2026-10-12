@@ -176,6 +176,29 @@ describe('jsonl transcript metrics', () => {
         expect(duration).toBe('2hr 5m');
     });
 
+    it('counts only active time when an idle gap is given, so a resumed multi-day session is not shown as days', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccstatusline-jsonl-metrics-'));
+        tempRoots.push(root);
+        const transcriptPath = path.join(root, 'resumed.jsonl');
+        fs.writeFileSync(transcriptPath, [
+            JSON.stringify({ timestamp: '2026-01-01T10:00:00.000Z' }),
+            JSON.stringify({ timestamp: '2026-01-01T10:20:00.000Z' }),
+            JSON.stringify({ timestamp: '2026-01-01T10:45:00.000Z' }),
+            // the user walked away for three days, then resumed
+            JSON.stringify({ timestamp: '2026-01-04T09:00:00.000Z' }),
+            JSON.stringify({ timestamp: '2026-01-04T09:30:00.000Z' })
+        ].join('\n'));
+
+        const analysis = await getTranscriptAnalysis(transcriptPath, {
+            includeSessionDuration: true,
+            sessionIdleGapMinutes: 30
+        });
+
+        // 20m + 25m + 30m; the 70-hour gap is idle and does not count
+        expect(analysis.sessionDuration).toBe('1hr 15m');
+        expect(await getSessionDuration(transcriptPath)).toBe('71hr 30m');
+    });
+
     it('returns null for missing transcript files', async () => {
         const duration = await getSessionDuration('/tmp/ccstatusline-jsonl-metrics-missing.jsonl');
         expect(duration).toBeNull();

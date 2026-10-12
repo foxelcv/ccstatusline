@@ -9,7 +9,10 @@ import type {
     WidgetItem
 } from '../../types';
 import { DEFAULT_SETTINGS } from '../../types/Settings';
-import { SessionClockWidget } from '../SessionClock';
+import {
+    SessionClockWidget,
+    getActiveIdleGapMinutes
+} from '../SessionClock';
 
 function render(item: WidgetItem, context: RenderContext = {}): string | null {
     const widget = new SessionClockWidget();
@@ -36,6 +39,24 @@ describe('SessionClockWidget', () => {
             { id: 'session-clock', type: 'session-clock' },
             { sessionDuration: '3hr 20m' }
         )).toBe('Session: 3hr 20m');
+    });
+
+    it('prefers the transcript active time over the wall clock in active mode', () => {
+        const context: RenderContext = {
+            data: { cost: { total_duration_ms: 265 * 60 * 60 * 1000 } },
+            sessionDuration: '9hr 24m'
+        };
+        const active: WidgetItem = { id: 'session-clock', type: 'session-clock', metadata: { mode: 'active' } };
+
+        expect(render(active, context)).toBe('Session: 9hr 24m');
+        expect(render({ id: 'session-clock', type: 'session-clock' }, context)).toBe('Session: 265hr');
+    });
+
+    it('reads the idle gap for active mode from metadata, defaulting to 30 minutes', () => {
+        expect(getActiveIdleGapMinutes({ id: 'c', type: 'session-clock' })).toBeNull();
+        expect(getActiveIdleGapMinutes({ id: 'c', type: 'session-clock', metadata: { mode: 'active' } })).toBe(30);
+        expect(getActiveIdleGapMinutes({ id: 'c', type: 'session-clock', metadata: { mode: 'active', idleMinutes: '10' } })).toBe(10);
+        expect(getActiveIdleGapMinutes({ id: 'c', type: 'session-clock', metadata: { mode: 'active', idleMinutes: 'x' } })).toBe(30);
     });
 
     it('declares the zero hideable state', () => {

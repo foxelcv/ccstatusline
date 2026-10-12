@@ -42,6 +42,7 @@ import {
     getTerminalWidth
 } from './utils/terminal';
 import { prefetchUsageDataIfNeeded } from './utils/usage-prefetch';
+import { getActiveIdleGapMinutes } from './widgets/SessionClock';
 
 function hasSessionDurationInStatusJson(data: StatusJSON): boolean {
     const durationMs = data.cost?.total_duration_ms;
@@ -104,7 +105,12 @@ async function renderMultipleLines(data: StatusJSON) {
     const lines = settings.lines;
 
     // Check if session clock is needed
-    const hasSessionClock = lines.some(line => line.some(item => item.type === 'session-clock'));
+    const sessionClocks = lines.flat().filter(item => item.type === 'session-clock');
+    const hasSessionClock = sessionClocks.length > 0;
+    const activeIdleGaps = sessionClocks
+        .map(item => getActiveIdleGapMinutes(item))
+        .filter((minutes): minutes is number => minutes !== null);
+    const sessionIdleGapMinutes = activeIdleGaps.length > 0 ? Math.min(...activeIdleGaps) : undefined;
 
     const speedWidgetTypes = new Set(['output-speed', 'input-speed', 'total-speed']);
     const hasSpeedItems = lines.some(line => line.some(item => speedWidgetTypes.has(item.type)));
@@ -124,7 +130,9 @@ async function renderMultipleLines(data: StatusJSON) {
 
     const transcriptAnalysisPromise = data.transcript_path
         ? getTranscriptAnalysis(data.transcript_path, {
-            includeSessionDuration: hasSessionClock && !hasSessionDurationInStatusJson(data),
+            includeSessionDuration: hasSessionClock
+                && (sessionIdleGapMinutes !== undefined || !hasSessionDurationInStatusJson(data)),
+            sessionIdleGapMinutes,
             includeSpeedMetrics: hasSpeedItems,
             includeSubagents: true,
             speedWindowSeconds: Array.from(requestedSpeedWindows),
