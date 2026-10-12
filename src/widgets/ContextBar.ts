@@ -24,7 +24,7 @@ import { makeSliderBar } from './shared/usage-display';
 
 const LABEL = 'Context: ';
 
-// 'segments' (a 10-segment gauge plus the percentage) is set in settings.json;
+// 'segments' (a 10-segment gauge plus used/total and the percentage) is set in settings.json;
 // the editor's toggle cycles only the original four modes.
 type DisplayMode = 'progress' | 'progress-short' | 'slider' | 'slider-only' | 'segments';
 const SEGMENT_COUNT = 10;
@@ -101,7 +101,7 @@ export class ContextBarWidget implements Widget {
             const totalDisplay = formatTokens(200000, tokenFormat, 0);
             const percentDisplay = formatPercent(25, percentFormat, 0);
             if (displayMode === 'segments') {
-                return formatRawOrLabeledValue(item, this.getLabelPrefix(), `${makeSegmentBar(25, SEGMENT_COUNT)} ${percentDisplay}`);
+                return formatRawOrLabeledValue(item, this.getLabelPrefix(), `${makeSegmentBar(25, SEGMENT_COUNT)} ${usedDisplay}/${totalDisplay} (${percentDisplay})`);
             }
             if (isBarSliderMode(displayMode)) {
                 const slider = makeSliderBar(25);
@@ -138,7 +138,7 @@ export class ContextBarWidget implements Widget {
         const percentDisplay = formatPercent(clampedPercent, percentFormat, 0);
 
         if (displayMode === 'segments') {
-            return formatRawOrLabeledValue(item, this.getLabelPrefix(), `${makeSegmentBar(clampedPercent, SEGMENT_COUNT)} ${percentDisplay}`);
+            return formatRawOrLabeledValue(item, this.getLabelPrefix(), `${makeSegmentBar(clampedPercent, SEGMENT_COUNT)} ${usedDisplay}/${totalDisplay} (${percentDisplay})`);
         }
 
         if (isBarSliderMode(displayMode)) {

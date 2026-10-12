@@ -153,7 +153,7 @@ describe('ContextBarWidget', () => {
         }, context, DEFAULT_SETTINGS)).toBe('Context: [bar:15.0:32] 30k/200k (15%)');
     });
 
-    it('renders a segment bar with just the percentage in segments mode', () => {
+    it('renders a segment bar with used/total tokens and the percentage in segments mode', () => {
         const context: RenderContext = {
             data: {
                 context_window: {
@@ -174,7 +174,7 @@ describe('ContextBarWidget', () => {
             type: 'context-bar',
             rawValue: true,
             metadata: { display: 'segments' }
-        }, context, DEFAULT_SETTINGS)).toBe('▰▱▱▱▱▱▱▱▱▱ 14%');
+        }, context, DEFAULT_SETTINGS)).toBe('▰▱▱▱▱▱▱▱▱▱ 140k/1.0M (14%)');
     });
 
     it('cycles display modes in the expected order', () => {
