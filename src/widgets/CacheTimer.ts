@@ -26,6 +26,7 @@ import {
     parseTtlSeconds
 } from './shared/prompt-cache';
 import { formatRawOrLabeledValue } from './shared/raw-or-labeled';
+import { getRemoteCacheStatus } from './shared/remote-cache-status';
 import {
     getSlotSymbol,
     getSymbolKeybind,
@@ -316,6 +317,30 @@ function withGlyph(symbol: string, text: string): string {
     return symbol.length > 0 ? `${symbol} ${text}` : text;
 }
 
+// Relay-side expiry (see shared/remote-cache-status). metadata remote: "off"
+// disables it; remoteMarker sets the suffix shown while the relay's expiry wins.
+const REMOTE_METADATA_KEY = 'remote';
+const REMOTE_MARKER_METADATA_KEY = 'remoteMarker';
+const DEFAULT_REMOTE_MARKER = '☁';
+
+function getRemoteMarker(item: WidgetItem): string {
+    return item.metadata?.[REMOTE_MARKER_METADATA_KEY] ?? DEFAULT_REMOTE_MARKER;
+}
+
+function getRemoteRemaining(item: WidgetItem, context: RenderContext, window: CacheWindow): { remaining: number; window: CacheWindow } | null {
+    if (item.metadata?.[REMOTE_METADATA_KEY] === 'off') {
+        return null;
+    }
+    const status = getRemoteCacheStatus(context.data?.session_id);
+    if (!status) {
+        return null;
+    }
+    const ttlSeconds = Math.max(window.ttlSeconds, status.ttlSeconds);
+    const remoteWindow = { ttlSeconds, marginSeconds: window.marginSeconds };
+    const remaining = status.expiresAt - Date.now() / 1000 - remoteWindow.marginSeconds;
+    return remaining > 0 ? { remaining, window: remoteWindow } : null;
+}
+
 export class CacheTimerWidget implements Widget {
     getDefaultColor(): string { return 'brightCyan'; }
     getDescription(): string { return 'Shows time remaining on the prompt cache (Claude Code reported expiry; configurable fallback TTL)'; }
@@ -354,9 +379,10 @@ export class CacheTimerWidget implements Widget {
             const text = formatRawOrLabeledValue(item, this.getLabelPrefix(), value);
             return isCacheAlertEnabled(item) ? styleCacheAlert(text, alert, item, settings, this.getDefaultColor()) : text;
         };
-        const countdown = (remaining: number, window: CacheWindow): string => {
+        const countdown = (remaining: number, window: CacheWindow, marker = ''): string => {
             const state = getDrainState(item, remaining, window);
-            const text = withGlyph(getSlotSymbol(item, state.slot), formatCountdown(remaining));
+            const time = formatCountdown(remaining);
+            const text = withGlyph(getSlotSymbol(item, state.slot), remaining > 0 ? `${time}${marker}` : time);
             return output(withBar(item, getPercentLeft(remaining, window), text), state.alert);
         };
 
@@ -365,14 +391,25 @@ export class CacheTimerWidget implements Widget {
         }
 
         const window = resolveCacheWindow(item, context);
+        const remote = getRemoteRemaining(item, context, window);
+        // The relay's keepalive can push expiry past anything seen locally; the
+        // later of the two wins, marked so a relay-held cache is recognisable.
+        const best = (local: number | null): string | null => {
+            if (remote && (local === null || remote.remaining > local)) {
+                return countdown(remote.remaining, remote.window, getRemoteMarker(item));
+            }
+            return local === null ? null : countdown(local, window);
+        };
+        const empty = (): string | null => best(null) ?? (hideWhenEmpty ? null : output('n/a'));
+
         const reportedRemaining = getReportedRemainingSeconds(context, window);
         if (reportedRemaining !== null) {
-            return countdown(reportedRemaining, window);
+            return best(reportedRemaining);
         }
 
         const transcriptPath = context.data?.transcript_path;
         if (!transcriptPath) {
-            return hideWhenEmpty ? null : output('n/a');
+            return empty();
         }
 
         const state = getTranscriptState(transcriptPath);
@@ -383,10 +420,10 @@ export class CacheTimerWidget implements Widget {
 
         const { lastAssistant } = state;
         if (!lastAssistant) {
-            return hideWhenEmpty ? null : output('n/a');
+            return empty();
         }
 
-        return countdown(getRemainingSeconds(lastAssistant, window), window);
+        return best(getRemainingSeconds(lastAssistant, window));
     }
 
     getCustomKeybinds(): CustomKeybind[] {
